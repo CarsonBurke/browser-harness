@@ -311,3 +311,29 @@ def test_current_tab_meta_returns_not_attached_when_no_target_id():
     assert result == {"error": "not_attached"}
     # No CDP call should have been issued.
     assert d.cdp.calls == []
+
+
+class _VersionCDP(_FakeCDP):
+    def __init__(self, product):
+        super().__init__()
+        self.product = product
+
+    async def send_raw(self, method, params=None, session_id=None):
+        self.calls.append((method, params, session_id))
+        if method == "Browser.getVersion":
+            if self.product is None:
+                raise RuntimeError("Browser.getVersion is not available")
+            return {"product": self.product}
+        return {}
+
+
+def test_a_cagents_pane_endpoint_is_recognised_by_its_product():
+    for product, expected in [
+        ("cagents/0.2.7 Chrome/140.0.7339.0", True),
+        ("Chrome/140.0.7339.0", False),
+        ("HeadlessChrome/140.0.7339.0", False),
+        (None, False),
+    ]:
+        d = daemon.Daemon()
+        d.cdp = _VersionCDP(product)
+        assert asyncio.run(d.is_cagents_pane_endpoint()) is expected, product
