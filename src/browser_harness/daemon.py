@@ -374,15 +374,16 @@ class Daemon:
             await asyncio.gather(*tasks)
             # 🐴 tab-marker title prefix is purely cosmetic — fire-and-forget so
             # it doesn't add to the synchronous IPC budget.
-            asyncio.create_task(_silent(asyncio.wait_for(
-                self.cdp.send_raw(
-                    "Runtime.evaluate",
-                    {"expression": "if(!document.title.startsWith('\U0001F434'))document.title='\U0001F434 '+document.title"},
-                    session_id=self.session,
-                ),
-                timeout=2,
-            )))
-            return {"session_id": self.session}
+            if self.marks_titles:
+                asyncio.create_task(_silent(asyncio.wait_for(
+                    self.cdp.send_raw(
+                        "Runtime.evaluate",
+                        {"expression": "if(!document.title.startsWith('\U0001F434'))document.title='\U0001F434 '+document.title"},
+                        session_id=self.session,
+                    ),
+                    timeout=2,
+                )))
+            return {"session_id": self.session, "marks_titles": self.marks_titles}
         if meta == "pending_dialog": return {"dialog": self.dialog}
         if meta == "shutdown":    self.stop.set(); return {"ok": True}
 

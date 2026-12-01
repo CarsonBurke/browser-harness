@@ -337,3 +337,16 @@ def test_a_cagents_pane_endpoint_is_recognised_by_its_product():
         d = daemon.Daemon()
         d.cdp = _VersionCDP(product)
         assert asyncio.run(d.is_cagents_pane_endpoint()) is expected, product
+
+
+def test_set_session_leaves_titles_unmarked_on_a_cagents_pane():
+    async def attach(marks_titles):
+        d = _fresh_daemon()
+        d.marks_titles = marks_titles
+        reply = await d.handle({"meta": "set_session", "session_id": "S", "target_id": "T"})
+        await asyncio.sleep(0)
+        marked = any(method == "Runtime.evaluate" for method, _params, _session in d.cdp.calls)
+        return reply["marks_titles"], marked
+
+    assert asyncio.run(attach(True)) == (True, True)
+    assert asyncio.run(attach(False)) == (False, False)

@@ -301,8 +301,10 @@ def attach_tab(target):
     try: cdp("Runtime.evaluate", expression="if(document.title.startsWith('\U0001F434 '))document.title=document.title.slice(3)")
     except Exception: pass
     sid = cdp("Target.attachToTarget", targetId=target_id, flatten=True)["sessionId"]
-    _send({"meta": "set_session", "session_id": sid, "target_id": target_id})
-    _mark_tab()
+    reply = _send({"meta": "set_session", "session_id": sid, "target_id": target_id})
+    # A cagents pane is never marked: it shows who drives it itself.
+    if reply.get("marks_titles", True):
+        _mark_tab()
     return sid
 
 def switch_tab(target):
