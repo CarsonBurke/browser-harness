@@ -54,6 +54,18 @@ def test_attach_tab_never_activates_or_focuses_target():
     })
 
 
+def test_attach_tab_leaves_a_cagents_pane_unmarked():
+    def fake_cdp(method, **kwargs):
+        return {"sessionId": "session-1"} if method == "Target.attachToTarget" else {}
+
+    for marks_titles, marked in [(True, 1), (False, 0)]:
+        with patch("browser_harness.helpers.cdp", side_effect=fake_cdp), \
+             patch("browser_harness.helpers._send", return_value={"marks_titles": marks_titles}), \
+             patch("browser_harness.helpers._mark_tab") as mark:
+            helpers.attach_tab("target-1")
+        assert mark.call_count == marked
+
+
 def test_switch_tab_is_non_activating_compatibility_alias():
     with patch("browser_harness.helpers.attach_tab", return_value="session-1") as attach:
         assert helpers.switch_tab("target-1") == "session-1"

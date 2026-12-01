@@ -217,6 +217,9 @@ class Daemon:
         self.events = deque(maxlen=BUF)
         self.dialog = None
         self.stop = None  # asyncio.Event, set inside start()
+        # Whether page titles get the agent marker. A cagents browser pane
+        # shows who drives it in the pane itself.
+        self.marks_titles = True
 
     async def attach_first_page(self):
         """Attach to a real page when available. Return the target or None."""
@@ -235,6 +238,15 @@ class Daemon:
         log(f"attached {pages[0]['targetId']} ({pages[0].get('url','')[:80]}) session={self.session}")
         await self._enable_default_domains(self.session)
         return pages[0]
+
+    async def is_cagents_pane_endpoint(self):
+        """Whether the endpoint is `cagents browser endpoint`, serving the panes
+        a cagents agent owns rather than a whole browser."""
+        try:
+            version = await asyncio.wait_for(self.cdp.send_raw("Browser.getVersion"), 2)
+        except Exception:
+            return False
+        return str((version or {}).get("product", "")).startswith("cagents/")
 
     async def _enable_default_domains(self, session_id):
         """Enable Page/DOM/Runtime/Network on a CDP session.
@@ -275,6 +287,9 @@ class Daemon:
                     "If you use Browser Use cloud, verify auth and get a fresh URL via start_remote_daemon()."
                 )
             raise RuntimeError(f"CDP WS handshake failed: {e} -- click Allow in Chrome if prompted, then retry")
+        if await self.is_cagents_pane_endpoint():
+            log("connected to cagents browser panes")
+            self.marks_titles = False
         await self.attach_first_page()
         orig = self.cdp._event_registry.handle_event
         mark_js = "if(!document.title.startsWith('\U0001F434'))document.title='\U0001F434 '+document.title"
@@ -284,7 +299,7 @@ class Daemon:
                 self.dialog = params
             elif method == "Page.javascriptDialogClosed":
                 self.dialog = None
-            elif method in ("Page.loadEventFired", "Page.domContentEventFired"):
+            elif self.marks_titles and method in ("Page.loadEventFired", "Page.domContentEventFired"):
                 asyncio.create_task(_silent(asyncio.wait_for(self.cdp.send_raw("Runtime.evaluate", {"expression": mark_js}, session_id=self.session), timeout=2)))
             return await orig(method, params, session_id)
         self.cdp._event_registry.handle_event = tap
@@ -359,15 +374,16 @@ class Daemon:
             await asyncio.gather(*tasks)
             # 🐴 tab-marker title prefix is purely cosmetic — fire-and-forget so
             # it doesn't add to the synchronous IPC budget.
-            asyncio.create_task(_silent(asyncio.wait_for(
-                self.cdp.send_raw(
-                    "Runtime.evaluate",
-                    {"expression": "if(!document.title.startsWith('\U0001F434'))document.title='\U0001F434 '+document.title"},
-                    session_id=self.session,
-                ),
-                timeout=2,
-            )))
-            return {"session_id": self.session}
+            if self.marks_titles:
+                asyncio.create_task(_silent(asyncio.wait_for(
+                    self.cdp.send_raw(
+                        "Runtime.evaluate",
+                        {"expression": "if(!document.title.startsWith('\U0001F434'))document.title='\U0001F434 '+document.title"},
+                        session_id=self.session,
+                    ),
+                    timeout=2,
+                )))
+            return {"session_id": self.session, "marks_titles": self.marks_titles}
         if meta == "pending_dialog": return {"dialog": self.dialog}
         if meta == "shutdown":    self.stop.set(); return {"ok": True}
 

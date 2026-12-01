@@ -37,3 +37,7 @@ Use `new_window()` for isolated work, then navigate that target with `goto_url()
 target = new_window("https://example.com")
 print(current_tab())
 ```
+
+## cagents browser panes
+
+Inside a cagents agent session, `BU_CDP_WS=$(cagents browser endpoint) browser-harness` drives the browser panes that session owns in the cagents app. The endpoint lists only those panes. `new_tab()` and `new_window()` each open another pane beside the session, and `list_tabs()` lists only that session's panes. Each URL connects once, within a minute of minting. If the connection drops, the daemon can't reuse the URL: export a fresh `BU_CDP_WS=$(cagents browser endpoint)` and run `browser-harness --reload` before the next call. Titles get no agent marker, because the pane already shows who is driving it. Pasting from the clipboard is refused, so type text with `type_text()` instead.

@@ -311,3 +311,42 @@ def test_current_tab_meta_returns_not_attached_when_no_target_id():
     assert result == {"error": "not_attached"}
     # No CDP call should have been issued.
     assert d.cdp.calls == []
+
+
+class _VersionCDP(_FakeCDP):
+    def __init__(self, product):
+        super().__init__()
+        self.product = product
+
+    async def send_raw(self, method, params=None, session_id=None):
+        self.calls.append((method, params, session_id))
+        if method == "Browser.getVersion":
+            if self.product is None:
+                raise RuntimeError("Browser.getVersion is not available")
+            return {"product": self.product}
+        return {}
+
+
+def test_a_cagents_pane_endpoint_is_recognised_by_its_product():
+    for product, expected in [
+        ("cagents/0.2.7 Chrome/140.0.7339.0", True),
+        ("Chrome/140.0.7339.0", False),
+        ("HeadlessChrome/140.0.7339.0", False),
+        (None, False),
+    ]:
+        d = daemon.Daemon()
+        d.cdp = _VersionCDP(product)
+        assert asyncio.run(d.is_cagents_pane_endpoint()) is expected, product
+
+
+def test_set_session_leaves_titles_unmarked_on_a_cagents_pane():
+    async def attach(marks_titles):
+        d = _fresh_daemon()
+        d.marks_titles = marks_titles
+        reply = await d.handle({"meta": "set_session", "session_id": "S", "target_id": "T"})
+        await asyncio.sleep(0)
+        marked = any(method == "Runtime.evaluate" for method, _params, _session in d.cdp.calls)
+        return reply["marks_titles"], marked
+
+    assert asyncio.run(attach(True)) == (True, True)
+    assert asyncio.run(attach(False)) == (False, False)
